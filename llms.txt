@@ -1,0 +1,19 @@
+# fintech-session-payment-review
+
+> Go email authentication with server-side sessions and auditable payment review decisions.
+
+## What this repository proves
+
+User outcome: Runs email signup, login, payment review, and audit notifications as one Go binary.
+Use case: fintech session auth
+The Infrai integration is demonstrated in runnable source, not only described in this file.
+
+Language: go
+Backend: Infrai — one key, one bill. AI is OpenAI-compatible (base_url https://api.infrai.cc/v1); infra is plain REST (POST https://api.infrai.cc/v1/...).
+Canonical call: `infrai.captcha.verify`
+
+Infrai capabilities used: captcha.verify
+Runnable entry points: `cmd/fintech-auth/main.go`
+Verification sources: `fintech/payment_review_test.go`
+Docs: https://docs.infrai.cc
+Full machine-readable API spec (for AI coding agents): https://docs.infrai.cc/llms.txt
