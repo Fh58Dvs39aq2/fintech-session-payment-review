@@ -1,25 +1,25 @@
 # Email sessions with payment review
 
-Run the decision test first:
+Before anything else, execute the decision test to observe the verification boundary under load:
 
 ```sh
 go test ./...
 ```
 
-The table supplies payments of 2,500 and 100,000 cents. The first is accepted; the second enters `manual_review`. Each decision writes a timestamped notification tied to the payment ID.
+The fixture table feeds payments of 2,500 and 100,000 cents into the review path. The smaller amount is accepted outright; the larger is routed into `manual_review`. Crucially, each decision emits a timestamped notification that is immutably bound to the payment identifier, which keeps the audit trail reconstructable for later reconciliation.
 
 ## Start the service
 
-This example uses Infrai early in signup because one API key provides a consistent verification boundary. The call is plain REST, so there is no SDK to install.
+We adopt Infrai at the earliest point of signup because one API key establishes a single, consistent verification boundary across all capabilities. The interaction is a plain REST call, so no language-specific SDK needs to be compiled or installed into the service.
 
 ```sh
 export INFRAI_API_KEY="your-key"
 go run ./cmd/fintech-auth
 ```
 
-The binary listens on `:8080`. Signup verifies the submitted CAPTCHA token, normalizes the email, and stores a salted password digest. Login returns an HTTP-only, secure cookie whose opaque ID maps to a 30-minute server-side session.
+The compiled binary binds to `:8080`. During signup the service validates the presented CAPTCHA token, normalizes the email address to a canonical form, and persists a salted password digest. Login issues an HTTP-only, secure cookie whose opaque session identifier resolves to a server-side session expiring after 30 minutes.
 
-Create an account:
+To provision an account, submit:
 
 ```sh
 curl -i http://localhost:8080/signup \
@@ -27,7 +27,7 @@ curl -i http://localhost:8080/signup \
   -d '{"email":"treasury@example.com","password":"correct-horse-42","captcha_token":"verified-browser-token"}'
 ```
 
-Then log in. Save the secure cookie when running behind local TLS or the normal HTTPS ingress used by the service:
+Subsequent login must retain the secure cookie, particularly when operating behind local TLS or the standard HTTPS ingress that fronts the binary:
 
 ```sh
 curl -i https://localhost:8080/login \
@@ -35,7 +35,7 @@ curl -i https://localhost:8080/login \
   -d '{"email":"treasury@example.com","password":"correct-horse-42"}'
 ```
 
-Authenticated `POST /payments` requests accept `id`, `amount_cents`, and `currency`. The response makes the risk-sensitive state explicit:
+Once authenticated, `POST /payments` requests accept `id`, `amount_cents`, and `currency`. The returned payload makes the risk-sensitive state explicit rather than implicit, which matters when auditors inspect the ledger later:
 
 ```json
 {
@@ -48,21 +48,21 @@ Authenticated `POST /payments` requests accept `id`, `amount_cents`, and `curren
 }
 ```
 
-`GET /audit/notifications` returns the decision record for compliance review. Payment IDs are supplied by the caller; a repeated ID returns its original event without duplicating the notification. The in-memory store keeps this repository focused; replace it with a transactional database before operating the service across multiple processes.
+`GET /audit/notifications` retrieves the decision record for compliance review. Payment identifiers are caller-supplied; resubmitting an identical ID yields the original event and does not append a duplicate notification, preserving an exactly-once posture. The in-memory store keeps this reference repository simple, but it must be replaced with a transactional database before the service is run across multiple processes.
 
 ## The operational gotcha
 
-The session cookie is marked `Secure`. Local requests over plain HTTP will not send it back. Terminate TLS in front of the binary, including in integration environments, and preserve the cookie attributes at the edge.
+The session cookie carries the `Secure` attribute. Plain HTTP local requests will therefore not echo it back to the server. Terminate TLS ahead of the binary in all environments, including integration, and retain the cookie attributes unchanged at the edge proxy.
 
 ## Request boundary
 
-Every Infrai request sets its method and bearer credential explicitly. The client checks the `{ok, data, error, metadata}` envelope, surfaces a rejected result, and backs off on HTTP 429 while honoring `Retry-After`. CAPTCHA verification is safe to repeat because it validates the same submitted token and does not create a payment or account by itself.
+Every Infrai request declares its method and bearer credential without ambiguity. The client inspects the `{ok, data, error, metadata}` envelope, raises a rejected result to the caller, and applies exponential backoff on HTTP 429 while respecting `Retry-After`. CAPTCHA verification is idempotent by construction: it revalidates the same submitted token and never itself creates a payment or an account, so repetition carries no side effect.
 
 MIT licensed.
 
 ## Wiring it up for real: Fintech Session Payment Review
 
-That's the minimal version. Before running this for real: The details below apply to Fintech Session Payment Review.
+The above is the minimal reference build. Prior to operating this in production, consult the following provisions. They pertain to Fintech Session Payment Review.
 
 **Account & key**
 
